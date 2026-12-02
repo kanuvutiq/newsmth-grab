@@ -78,6 +78,21 @@ FAKE_THREAD_PAGE_SINGLE = (
     '</body></html>'
 )
 
+FAKE_THREAD_PAGE_WITH_LINK = (
+    '<html><body><div class="b-content corner">'
+    '<div class="a-wrap corner"><table class="article"><tr class="a-head">'
+    '<td class="a-left"><span class="a-u-name">'
+    '<a href="/nForum/user/query/testuser">testuser</a></span></td>'
+    '<td><span class="a-pos">楼主</span></td></tr><tr class="a-body">'
+    '<td class="a-content"><p >See https://example.com/real-outlink for '
+    'details.<br />\n※ 来源:·水木社区 http://www.mysmth.net</p></td></tr>'
+    '</table></div></div>'
+    '<div class="page"><ul class="pagination"><li class="page-pre">'
+    '贴数:<i>1</i>&emsp;分页:</li><li><ol><li class="page-select">'
+    '<a>1</a></li></ol></li></ul></div>'
+    '</body></html>'
+)
+
 FAKE_SECTION_PAGE = (
     '<html><body>'
     '<a href="/nForum/board/Test">Test</a>'
@@ -214,6 +229,38 @@ def test_archive_board_not_found():
           "the real always-200 error title")
 
 
+def test_extract_outlinks():
+    outlinks = smthcore.extract_outlinks([
+        "check out https://example.com/ref and also "
+        "http://www.newsmth.net/nForum/article/AI/1",
+        "来源:·水木社区 http://www.mysmth.net",
+    ])
+    assert outlinks == ["https://example.com/ref"]
+    print("test_core: extract_outlinks collects external links and "
+          "excludes both of this site's own domains (newsmth.net and "
+          "mysmth.net)")
+
+
+def test_archive_thread_collects_and_writes_outlinks():
+    def fake_http_get(url, **kw):
+        return _fake_response(200, FAKE_THREAD_PAGE_WITH_LINK)
+
+    real = smthcore.http_get
+    smthcore.http_get = fake_http_get
+    tmp = tempfile.mkdtemp()
+    try:
+        rec = smthcore.archive_thread("Test", "123", out_dir=tmp, warc=None,
+                                      delay=0, log=lambda *_: None)
+    finally:
+        smthcore.http_get = real
+    assert rec["outlinks"] == ["https://example.com/real-outlink"]
+    sidecar = os.path.join(tmp, "thread_Test_123.outlinks.txt")
+    assert os.path.exists(sidecar)
+    assert open(sidecar).read().strip() == "https://example.com/real-outlink"
+    print("test_core: archive_thread collects real outlinks from post "
+          "content and writes the real sidecar file")
+
+
 def test_list_section_boards_dedupes():
     def fake_http_get(url, **kw):
         return _fake_response(200, FAKE_SECTION_PAGE)
@@ -318,6 +365,8 @@ def main():
     test_archive_board_not_found()
     test_fetch_image_resolves_relative_urls_and_dedupes()
     test_archive_thread_fetches_embedded_images()
+    test_extract_outlinks()
+    test_archive_thread_collects_and_writes_outlinks()
     test_list_section_boards_dedupes()
     test_warc_output_shape()
     print("test_core: all assertions passed")

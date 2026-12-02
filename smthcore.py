@@ -49,7 +49,9 @@ response's own `Content-Type` header) -- GBK, not UTF-8. Every fetch in
 this module decodes accordingly; getting this wrong silently mangles
 every CJK character on the page without raising any error at all.
 """
+import html
 import http.client
+import os
 import re
 import time
 import urllib.error
@@ -59,6 +61,12 @@ import urllib.request
 import warcutil
 
 BASE = "https://www.newsmth.net"
+# Both domains are confirmed live to refer to this same site (every real
+# post's own auto-appended "来源" footer links mysmth.net, the historical
+# primary domain, while this project's own requests go to newsmth.net) --
+# neither should ever be collected as an "external" outlink.
+_INTERNAL_DOMAINS = ("newsmth.net", "mysmth.net")
+_OUTLINK_RE = re.compile(r'https?://[^\s<>"\')\]]+')
 # robots.txt explicitly allows Googlebot (among several other named
 # crawlers) to read exactly the paths this project uses -- see module
 # docstring. A UA naming this project plainly, rather than impersonating
@@ -187,6 +195,58 @@ def fetch_image(url, warc=None, log=print, seen_images=None):
     return url
 
 
+def extract_outlinks(texts):
+    """Same convention as this warrior family's tstorage.info/bowlroll.net/
+    deviantart.com siblings: external links found in whatever free text a
+    page exposes -- candidates for ArchiveTeam's URLs project (tracker
+    `urls`; NOT the unrelated URLTeam project). Collected only; getting
+    them INTO that project automatically needs a project-specific backfeed
+    key this project doesn't have -- see warcutil.submit_backfeed's
+    docstring and pipeline.py's SMTH_URLS_BACKFEED_KEY."""
+    seen, out = set(), []
+    for text in texts:
+        if not text:
+            continue
+        for url in _OUTLINK_RE.findall(text):
+            url = url.rstrip(").,;:!?’'\"·")
+            # A real, confirmed live crash: EVERY post on this site ends
+            # with a "来源" footer like "...mysmth.net·[FROM: 1.2.3.*]",
+            # and the regex above (shared verbatim with this warrior
+            # family's other *-grab projects) doesn't stop at the Chinese
+            # middle dot "·", so it swallows the following "[FROM:" too --
+            # producing a string urlsplit() raises ValueError on
+            # ("Invalid IPv6 URL") instead of just failing to find a
+            # hostname. This would have crashed archive_thread on every
+            # single real thread on this site. try/except here, not a
+            # cleverer regex: any text could produce a URL-shaped
+            # substring that doesn't actually parse, on this site or any
+            # other, and failing to extract one outlink must never abort
+            # the whole archive.
+            try:
+                host = (urllib.parse.urlsplit(url).hostname or "").lower()
+            except ValueError:
+                continue
+            if not host or any(host == d or host.endswith("." + d)
+                              for d in _INTERNAL_DOMAINS):
+                continue
+            if url not in seen:
+                seen.add(url)
+                out.append(url)
+    return out
+
+
+def write_outlinks_sidecar(page_url, outlinks, out_dir, name_prefix, warc):
+    if not outlinks:
+        return
+    path = os.path.join(out_dir, name_prefix + ".outlinks.txt")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(outlinks) + "\n")
+    if warc:
+        body = ("\n".join(outlinks) + "\n").encode("utf-8")
+        warc.write_record("resource", page_url + "#outlinks.txt", body,
+                          "text/plain")
+
+
 def is_not_found(text):
     return bool(NOT_FOUND_TITLE_RE.search(text))
 
@@ -217,7 +277,7 @@ def parse_posts(text):
         images = IMG_SRC_RE.findall(raw_content)
         content = re.sub(r"<br\s*/?>", "\n", raw_content)
         content = re.sub(r"<[^>]+>", "", content)
-        content = content.replace("&nbsp;", " ").strip()
+        content = html.unescape(content).strip()
         posts.append({"author_username": username,
                       "author_display_name": display_name,
                       "position": position, "content": content,
@@ -225,16 +285,16 @@ def parse_posts(text):
     return posts
 
 
-def archive_thread(board, thread_id, warc=None, delay=0.0, log=print,
-                   max_pages=200, seen_images=None):
+def archive_thread(board, thread_id, out_dir=None, warc=None, delay=0.0,
+                   log=print, max_pages=200, seen_images=None):
     """Archive one thread: every page of posts, from the OP through every
     reply, plus the real bytes of every embedded image (confirmed live
     fetchable, no login needed). `seen_images`, when given, is a dict the
     caller owns across a whole batch -- see `fetch_image`."""
     rec = {"board": board, "id": thread_id, "status": None, "posts": [],
           "pages_fetched": 0, "total_pages": None, "total_posts": None,
-          "images_fetched": 0}
-    url = "%s/nForum/article/%s/%s" % (BASE, board, thread_id)
+          "images_fetched": 0, "outlinks": []}
+    page_url = url = "%s/nForum/article/%s/%s" % (BASE, board, thread_id)
     status, body, hdrs, text = http_get(url)
     _record(warc, "response", url, body, hdrs)
     if is_guest_challenged(text):
@@ -282,6 +342,11 @@ def archive_thread(board, thread_id, warc=None, delay=0.0, log=print,
             if fetch_image(img_url, warc=warc, log=log,
                            seen_images=seen_images):
                 rec["images_fetched"] += 1
+
+    rec["outlinks"] = extract_outlinks(p["content"] for p in rec["posts"])
+    if out_dir:
+        write_outlinks_sidecar(page_url, rec["outlinks"], out_dir,
+                              "thread_%s_%s" % (board, thread_id), warc)
 
     rec["status"] = ("archived_partial" if rec["pages_fetched"] < total_pages
                      else "archived")

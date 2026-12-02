@@ -77,6 +77,15 @@ MULTI_ITEM_SIZE = 15
 
 DELAY = float(os.environ.get("SMTH_DELAY", "1.0"))
 
+# Entirely optional, off by default: ArchiveTeam's real, live, automated path
+# for feeding a grab's discovered outlinks into the separate URLs project
+# (tracker `urls`) -- see warcutil.submit_backfeed's docstring for the
+# citations. The key is a project-and-queue-specific credential only
+# ArchiveTeam issues when a project is actually registered; this project has
+# none (see README/SUBMISSION.md), so this stays unset. NEVER set this to
+# another project's real key.
+URLS_BACKFEED_KEY = os.environ.get("SMTH_URLS_BACKFEED_KEY") or None
+
 try:
     import zstandard                                       # noqa: F401
     ZSTD_DICT, ZSTD_DICT_ID = fetch_zstd_dict_meta(TRACKER_ID)
@@ -177,7 +186,8 @@ def _result_summary(d):
                "post_count": len(rec.get("posts") or []),
                "pages_fetched": rec.get("pages_fetched"),
                "total_pages": rec.get("total_pages"),
-               "images_fetched": rec.get("images_fetched")}
+               "images_fetched": rec.get("images_fetched"),
+               "outlinks": rec.get("outlinks") or []}
     return {"name": d["name"], "id": rec["id"],
            "threads_listed": len(rec.get("threads") or []),
            "total_threads": rec.get("total_threads"),
@@ -217,7 +227,8 @@ class ArchiveItem(SimpleTask):
                 try:
                     if sub["type"] == "thread":
                         rec = smthcore.archive_thread(
-                            sub["board"], sub["id"], warc=warc, delay=0.3,
+                            sub["board"], sub["id"], out_dir=item["item_dir"],
+                            warc=warc, delay=0.3,
                             log=item.log_output, seen_images=seen_images)
                     else:
                         rec = smthcore.archive_board(
@@ -254,6 +265,18 @@ class ArchiveItem(SimpleTask):
                 fh.write("%s\n" % name)
         item["bad_items"] = [b[0] for b in bad]
         item["bad_item_reasons"] = dict(bad)
+
+        if URLS_BACKFEED_KEY:
+            all_outlinks = []
+            seen_outlinks = set()
+            for d in done:
+                for url in (d["record"].get("outlinks") or []):
+                    if url not in seen_outlinks:
+                        seen_outlinks.add(url)
+                        all_outlinks.append(url)
+            if all_outlinks:
+                submit_backfeed(all_outlinks, URLS_BACKFEED_KEY,
+                               log=item.log_output)
 
         with open("%(item_dir)s/%(warc_file_base)s_data.txt" % item, "w",
                   encoding="utf-8") as fh:

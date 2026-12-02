@@ -171,7 +171,7 @@ def test_archive_item_mixed_types():
     tmp = tempfile.mkdtemp()
     real_thread, real_board = smthcore.archive_thread, smthcore.archive_board
 
-    smthcore.archive_thread = lambda b, tid, warc=None, delay=0.0, log=print, seen_images=None: {
+    smthcore.archive_thread = lambda b, tid, out_dir=None, warc=None, delay=0.0, log=print, seen_images=None: {
         "board": b, "id": tid, "status": "archived", "posts": [{"a": 1}],
         "pages_fetched": 1, "total_pages": 1}
     smthcore.archive_board = lambda b, warc=None, delay=0.0, log=print: {
@@ -193,10 +193,49 @@ def test_archive_item_mixed_types():
           "to their own smthcore functions within one batch")
 
 
+def test_archive_item_submits_backfeed_when_key_configured():
+    """Off by default (URLS_BACKFEED_KEY unset, as shipped): no call at
+    all. When an operator configures a real key, outlinks collected
+    across the whole batch are deduped and submitted in one call."""
+    tmp = tempfile.mkdtemp()
+    real_thread, real_board = smthcore.archive_thread, smthcore.archive_board
+    real_submit = P.submit_backfeed
+    calls = []
+
+    smthcore.archive_thread = lambda b, tid, out_dir=None, warc=None, delay=0.0, log=print, seen_images=None: {
+        "board": b, "id": tid, "status": "archived", "posts": [],
+        "pages_fetched": 1, "total_pages": 1,
+        "outlinks": ["https://a.example/1", "https://shared.example/x"]}
+    smthcore.archive_board = lambda b, warc=None, delay=0.0, log=print: {
+        "id": b, "status": "archived", "threads": [], "pages_fetched": 1}
+    P.submit_backfeed = lambda items, key, log=print: calls.append((list(items), key))
+    try:
+        item = _fake_item(tmp)
+        P.URLS_BACKFEED_KEY = None
+        P.ArchiveItem().process(item)
+        assert calls == []   # unset by default -> never called
+
+        item2 = _fake_item(tmp)
+        P.URLS_BACKFEED_KEY = "urls-testkey123"
+        P.ArchiveItem().process(item2)
+        assert len(calls) == 1
+        items, key = calls[0]
+        assert key == "urls-testkey123"
+        assert sorted(items) == sorted(
+            ["https://a.example/1", "https://shared.example/x"])
+    finally:
+        smthcore.archive_thread, smthcore.archive_board = real_thread, real_board
+        P.submit_backfeed = real_submit
+        P.URLS_BACKFEED_KEY = None
+        shutil.rmtree(tmp)
+    print("test_pipeline: ArchiveItem submits deduped batch outlinks to "
+          "the backfeed only when an operator has configured a real key")
+
+
 def test_archive_item_not_found_is_bad():
     tmp = tempfile.mkdtemp()
     real = smthcore.archive_thread
-    smthcore.archive_thread = lambda b, tid, warc=None, delay=0.0, log=print, seen_images=None: {
+    smthcore.archive_thread = lambda b, tid, out_dir=None, warc=None, delay=0.0, log=print, seen_images=None: {
         "board": b, "id": tid, "status": "not_found"}
     try:
         item = _fake_item(tmp, name="thread:AI/1")
@@ -274,6 +313,7 @@ def main():
     test_resolve()
     test_prepare_dirs()
     test_archive_item_mixed_types()
+    test_archive_item_submits_backfeed_when_key_configured()
     test_archive_item_not_found_is_bad()
     test_setbadurls()
     test_movefiles()
