@@ -118,23 +118,31 @@ and correctly handled live, not hypothesized; the resulting WARC output
 was confirmed to carry proper response/request record pairs (including
 for fetched images) via `warcio`'s own `ArchiveIterator`.
 
-**Not yet done, stated plainly**: the actual ArchiveTeam Warrior
-appliance (`run-warrior3`) has not been run end-to-end against this
-project. A full, complete walk of even one large board (e.g. AI's 563
-pages) was not attempted live this round, for the same reason: the guest-
-read rate limit makes a long, uninterrupted live run impractical to
-complete within this round of development without a real, paced warrior
-deployment (concurrency 1, real inter-request delay) -- exactly the
-conditions `pipeline.py` is configured for, but which this round's
-development testing did not itself run for that long.
+**The actual, unmodified ArchiveTeam Warrior appliance (`run-warrior3`)
+was run against this project, live, end to end** -- the same standard
+this warrior family's bowlroll.net/tstorage.info/gaia-grab/tieba-grab
+siblings' SUBMISSION.md documents, reusing the exact same mock-tracker/
+real-rsync-daemon harness. Only those AT-infrastructure endpoints were
+mocked; the live newsmth.net site was left completely untouched. Result:
+registered, archived a real thread (`Tianjin/332658`) and a complete
+real board (`ThreeBody`, all 370 threads across its real 13 pages),
+uploaded valid WARCs via the real rsync daemon under the correct naming
+convention, got a tracker `done` confirmation for both. The WARCs pass
+`warcio check`. (This round also caught and fixed a real, separate bug:
+the WARC's own `software` field had been copied from a template and
+still said `tstorage-grab`.) A full walk of one of the *largest* boards
+(e.g. AI's 563 pages) was not attempted, for the same guest-read rate
+limit reason stated in §3 -- `ThreeBody`'s 13-page walk is a real,
+complete board walk, just not the single largest one on the site.
 
 ## 6. Still open
 
 * **No real tracker, channel, or project id.** `newsmth-items`' output is
   a seed file an ArchiveTeam admin would need to load into a real tracker
   queue.
-* **`run-warrior3` end-to-end validation** and **a full single-board
-  walk** (see §5) have not been done yet for this specific project.
+* **A full walk of one of the largest boards** (e.g. AI, 563 pages) has
+  not been done yet, for the guest-read rate limit reason above -- a
+  complete walk of a smaller board (ThreeBody, 13 pages) was done instead.
 * **The guest-read rate limit's real threshold and cooldown period are
   not characterized** -- this round's testing found that it exists and
   can be triggered by a burst of requests, but not exactly how many
