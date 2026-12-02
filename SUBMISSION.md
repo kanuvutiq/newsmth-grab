@@ -99,8 +99,8 @@ rounded up to look more complete than they are.
 ## 5. Test status
 
 ```
-$ python3 tests/test_core.py      # 11 test functions, all pass
-$ python3 tests/test_pipeline.py  # 7 test functions, all pass
+$ python3 tests/test_core.py      # 13 test functions, all pass
+$ python3 tests/test_pipeline.py  # 8 test functions, all pass
 ```
 
 (`newsmth-items` has its own `tests/test_items.py`, 5 test functions, all
@@ -134,6 +134,22 @@ still said `tstorage-grab`.) A full walk of one of the *largest* boards
 (e.g. AI's 563 pages) was not attempted, for the same guest-read rate
 limit reason stated in §3 -- `ThreeBody`'s 13-page walk is a real,
 complete board walk, just not the single largest one on the site.
+
+**Outlink extraction/backfeed added after this round of validation**,
+matching every one of this warrior family's older siblings: every
+thread's post content is now scanned for external links
+(`smthcore.extract_outlinks()`), written to a WARC `resource`
+record/sidecar file, and optionally fed live into ArchiveTeam's URLs
+project via `warcutil.submit_backfeed()` when an operator sets
+`SMTH_URLS_BACKFEED_KEY` (off by default, same convention as README.md
+documents). Implementing this surfaced a real, previously undiscovered
+bug shared by every older sibling project too: EVERY real post on this
+site ends with a "来源" footer (`...mysmth.net·[FROM: 1.2.3.*]`) whose
+middle dot and unbalanced bracket make `urlsplit()` raise `ValueError`
+("Invalid IPv6 URL") instead of just finding no hostname -- a crash that
+would have made `archive_thread()` fail on literally every real thread.
+Fixed here and backported to every sibling project that already had
+outlink extraction, with regression tests everywhere.
 
 ## 6. Still open
 

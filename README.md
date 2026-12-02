@@ -29,6 +29,22 @@ confirmed by the server's own response cookies: every page sets
 `main[UTMPUSERID]=guest`, the server's own code labeling this a real,
 intentional guest session, not an error being tolerated).
 
+External links found in a thread's post content are also collected
+(`outlinks` -- candidates for ArchiveTeam's **URLs** project, tracker
+`urls`, IA collection `archiveteam_urls` -- not the older, unrelated
+URLTeam project -- see `smthcore.extract_outlinks()`). ArchiveTeam's
+real, official `*-grab` projects feed these into the URLs project
+automatically, at archive time, via a live backfeed API
+(`POST https://legacy-api.arpa.li/backfeed/legacy/<key>`, confirmed
+directly from `deviantart-grab`/`reddit-grab`/`subscene-grab`/
+`bufftoon-grab`/`youtube-grab`'s own source) -- this pipeline implements
+the identical mechanism (`warcutil.submit_backfeed()`, wired in via
+`SMTH_URLS_BACKFEED_KEY`), but ships it **off by default**, because
+`<key>` is a project-and-queue-specific credential only ArchiveTeam
+issues once a project is actually registered, and this one isn't. Without
+a key, outlinks fall back to the sidecar/WARC `resource` record they've
+always gotten.
+
 ## How it works
 
 Traced live, not guessed:
@@ -110,6 +126,23 @@ python3 -c "import sysconfig,shutil; p=sysconfig.get_paths()['purelib']; \
   open(p+'/_py310_compat.pth','w').write('import _py310_compat')"
 run-pipeline --concurrent 1 pipeline.py YOURNICKHERE
 ```
+
+### Optional: live outlinks submission to ArchiveTeam's URLs project
+
+Unset by default -- outlinks stay sidecar/WARC-only. If this project is
+ever registered with ArchiveTeam and issued its own backfeed key for the
+URLs project's queue (see "Scope" above for what that key actually is and
+why a real one can't be hardcoded here), set it to turn on live,
+per-batch submission:
+
+```
+export SMTH_URLS_BACKFEED_KEY="urls-the-real-key-archiveteam-issued-this-project"
+```
+
+Never set this to another project's real key (e.g. deviantart-grab's own,
+visible in its public source) -- that submits this project's discovered
+outlinks into a live production queue under someone else's project
+identity, without authorization.
 
 ## Tests
 
