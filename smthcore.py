@@ -73,7 +73,7 @@ _OUTLINK_RE = re.compile(r'https?://[^\s<>"\')\]]+')
 # Googlebot outright, is used instead; if this is ever challenged, the
 # robots.txt policy for Googlebot is the fallback justification, the same
 # precedent this warrior family's gaia-grab sibling already established.
-UA = "Mozilla/5.0 (compatible; newsmth-grab/1.0; +https://github.com/kanuvutiq/newsmth-grab)"
+UA = "Mozilla/5.0 (compatible; newsmth-grab/1.0; +https://github.com/snavorious/newsmth-grab)"
 
 NOT_FOUND_TITLE_RE = re.compile(r"<title>水木社区-错误信息</title>")
 # A real, separate gate found live during this project's own development:
